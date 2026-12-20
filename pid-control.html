@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PID temperature control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#ffffff,#211e1b);--ink:light-dark(#1a1a1a,#ece9e4);--sub:light-dark(#5a5650,#a9a39b);--line:light-dark(#d6d1ca,#3a3530);--track:light-dark(#efece8,#2c2824);--accent:#c8371e;--p:#d0552f;--i:light-dark(#6a4ce2,#9887ef);--d:light-dark(#0f8a5f,#3fc79d);--heat:#e39a1f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header,main,section{max-width:1100px;margin:0 auto;padding-inline:20px}
+header{padding-top:32px;padding-bottom:8px}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.05;margin:0 0 10px;font-weight:700}
+header p{margin:0;max-width:70ch;color:var(--sub);font-size:17px}
+main{padding-top:12px;padding-bottom:24px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+button{font:inherit;font-weight:600;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.sp{display:flex;align-items:center;gap:10px;flex:1;min-width:240px;color:var(--sub);font-size:15px}
+.sp input{flex:1;height:44px;accent-color:var(--accent)}
+.sp b{color:var(--ink);width:4em}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:20px;align-items:center;margin-top:12px}
+@media (max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+svg{display:block;width:100%;height:auto}
+svg text{font-family:"Schibsted Grotesk",system-ui,sans-serif;font-size:15px;fill:var(--sub)}
+.bars{display:grid;grid-template-columns:7.5em minmax(0,1fr) 4.2em;gap:10px 12px;align-items:center;font-size:15px}
+.bars .lab{color:var(--sub)}.bars .val{text-align:right;font-variant-numeric:tabular-nums}
+.trk{position:relative;height:14px;background:var(--track);border-radius:7px;overflow:hidden}
+.trk i{position:absolute;top:0;bottom:0}
+.trk .zero{left:50%;width:1px;background:var(--line)}
+.cap{margin:14px 0 6px;background:var(--track);border-radius:10px;padding:12px 14px;min-height:3.4em}
+.chart{position:relative;height:280px;margin-top:8px}
+canvas{display:block;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--sub);margin-top:6px}
+.legend span{display:flex;align-items:center;gap:8px}
+.legend i{display:inline-block;width:22px;border-top:3px solid}
+section{padding-bottom:48px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+section div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+section h2{font-size:19px;margin:0 0 6px;line-height:1.2}
+section p{margin:0;color:var(--sub)}
+section b{color:var(--ink)}
+</style>
+</head>
+<body>
+<header>
+<h1>PID temperature control</h1>
+<p>A controller heats a metal rod towards a target temperature. Run it with P only, then add I, then D, and watch what each term changes. Each run stays on the graph, faded, so you can compare them.</p>
+</header>
+
+<main>
+<div class="card">
+<div class="row">
+<button type="button" data-m="P" aria-pressed="true">P only</button>
+<button type="button" data-m="PI" aria-pressed="false">P + I</button>
+<button type="button" data-m="PID" aria-pressed="false">P + I + D</button>
+<button type="button" id="dist">Splash of cold water</button>
+<button type="button" id="pp">Pause</button>
+<button type="button" id="clr">Clear graph</button>
+</div>
+<div class="row" style="margin-top:8px">
+<label class="sp" for="sp">Target temperature <input type="range" id="sp" min="35" max="65" step="1" value="50"><b id="spv">50 °C</b></label>
+</div>
+
+<div class="grid">
+<svg viewBox="0 0 420 260" role="img" aria-label="Metal rod above a heater, with a thermometer showing the current temperature and the target line.">
+<text x="150" y="40" text-anchor="middle">Metal rod</text>
+<rect id="rod" x="50" y="52" width="200" height="30" rx="6"/>
+<g id="flames"></g>
+<rect x="60" y="170" width="180" height="18" rx="4" fill="none" stroke="var(--sub)" stroke-width="1.2"/>
+<text x="150" y="212" text-anchor="middle">Heater</text>
+<text id="pow" x="150" y="232" text-anchor="middle">output 0%</text>
+<rect x="318" y="20" width="26" height="170" rx="13" fill="none" stroke="var(--sub)" stroke-width="1.5"/>
+<rect id="merc" x="326" width="10" rx="3" fill="#c94a3f"/>
+<circle cx="331" cy="200" r="17" fill="#c94a3f"/>
+<line id="spl" x1="296" x2="366" stroke="var(--sub)" stroke-dasharray="4 4" stroke-width="1.5"/>
+<text id="spt" x="372" text-anchor="start">50 °C</text>
+<text id="tr" x="331" y="246" text-anchor="middle" style="fill:var(--ink);font-size:19px;font-weight:600">25.0 °C</text>
+</svg>
+<div>
+<div class="bars">
+<span class="lab">P · now</span><span class="trk"><i class="zero"></i><i id="bP" style="background:var(--p)"></i></span><span class="val" id="vP">0</span>
+<span class="lab">I · past</span><span class="trk"><i class="zero"></i><i id="bI" style="background:var(--i)"></i></span><span class="val" id="vI">0</span>
+<span class="lab">D · trend</span><span class="trk"><i class="zero"></i><i id="bD" style="background:var(--d)"></i></span><span class="val" id="vD">0</span>
+<span class="lab" style="color:var(--ink);font-weight:600">Heater total</span><span class="trk"><i id="bU" style="left:0;background:var(--heat)"></i></span><span class="val" id="vU">0%</span>
+</div>
+<div class="cap" id="cap" aria-live="polite"></div>
+</div>
+</div>
+
+<div class="chart"><canvas id="cv" role="img" aria-label="Graph of rod temperature against time for each run, with the target shown as a dashed line."></canvas></div>
+<div class="legend">
+<span><i style="border-color:var(--p)"></i>P only</span>
+<span><i style="border-color:var(--i);border-top-style:dashed"></i>P + I</span>
+<span><i style="border-color:var(--d);border-top-style:dotted"></i>P + I + D</span>
+<span><i style="border-color:var(--sub);border-top:2px dashed"></i>Target</span>
+<span>Faded lines: earlier runs</span>
+</div>
+<p style="margin:10px 0 0;font-size:13px;color:var(--sub)">Simulated heater and rod. Gains: Kp = 10, Ki = 0.10, Kd = 100.</p>
+</div>
+</main>
+
+<section>
+<div><h2>P reacts to the gap now</h2><p>The further the temperature is below the target, the harder P heats. But as the gap shrinks, so does P's push, so <b>P alone settles a little short</b> of the target.</p></div>
+<div><h2>I remembers the past</h2><p>I adds up the gap over time. As long as the rod stays even slightly too cold, I keeps growing and pushing, until the gap is <b>exactly zero</b>.</p></div>
+<div><h2>D looks at the trend</h2><p>D watches how fast the temperature is changing. When it is climbing quickly towards the target, D <b>brakes early</b>, so the temperature arrives without overshooting.</p></div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
+const G={P:[10,0,0],PI:[10,0.1,0],PID:[10,0.1,100]},END=600,DT=0.25;
+let mode='P',SP=50,T,H,I,pT,t,cur,runs=[],run=!matchMedia('(prefers-reduced-motion: reduce)').matches,terms={p:0,i:0,d:0,u:0};
+$('pp').textContent=run?'Pause':'Play';
+const fl=[];for(let k=0;k<5;k++){const p=document.createElementNS(NS,'path');p.setAttribute('fill','var(--heat)');$('flames').appendChild(p);fl.push(p)}
+function start(){if(cur&&cur.pts.length>4)runs.push(cur);if(runs.length>6)runs.shift();T=25;H=0;I=0;pT=25;t=0;cur={mode,sp:SP,pts:[[0,25]]}}
+function step(){
+ if(t>=END)return;
+ const [Kp,Ki,Kd]=G[mode],e=SP-T,d=-(T-pT)/DT;pT=T;
+ const p=Kp*e,ii=Ki*I,dd=Kd*d,raw=p+ii+dd,u=Math.max(0,Math.min(100,raw));
+ if(Ki&&!((raw>100&&e>0)||(raw<0&&e<0)))I+=e*DT;
+ H+=(u/100-H)/20*DT;T+=(100*H-(T-25))/60*DT;t+=DT;terms={p,i:ii,d:dd,u};
+ if(t-cur.pts[cur.pts.length-1][0]>=2)cur.pts.push([t,T]);
+}
+const col=v=>{const f=Math.max(0,Math.min(1,(v-25)/45));return `rgb(${Math.round(150+80*f)},${Math.round(130-70*f)},${Math.round(150-110*f)})`};
+function bar(id,v,signed){const b=$(id),w=Math.min(50,Math.abs(v)/2);if(signed){b.style.width=w+'%';b.style.left=(v>=0?50:50-w)+'%'}else b.style.width=Math.min(100,v)+'%'}
+function caption(){
+ const e=SP-T;
+ if(t<3)return 'Starting cold. Press a button to choose which terms the controller uses.';
+ if(e>6&&terms.u>60)return 'Far below the target: the gap is big, so P pushes the heater hard.';
+ if(mode==='P')return T>SP?'It overshoots: the heater keeps warming the rod for a while after P eases off.':'The gap is now small, so P’s push is small too. It settles about '+Math.max(0,e).toFixed(1)+' °C short of the target.';
+ if(mode==='PI')return Math.abs(e)<0.3&&t>250?'I has built up just enough push to hold the target exactly: no gap left.':'I adds up the gap over time and keeps pushing, so the droop disappears, but the temperature still overshoots before settling.';
+ return Math.abs(e)<0.3&&t>200?'On target and steady: P, I and D together reach it quickly with almost no overshoot.':'D sees the temperature rising fast and brakes early, so it arrives at the target without overshooting.';
+}
+const cv=$('cv'),ctx=cv.getContext('2d');let cw=0,ch=0;const probe=document.createElement('span');probe.style.display='none';document.body.appendChild(probe);
+const ro=new ResizeObserver(()=>{const r=cv.getBoundingClientRect(),k=devicePixelRatio||1;cw=r.width;ch=r.height;cv.width=cw*k;cv.height=ch*k;ctx.setTransform(k,0,0,k,0,0)});ro.observe(cv);
+function chart(){
+ if(!cw)return;const C=n=>{probe.style.color='var('+n+')';return getComputedStyle(probe).color};
+ const L=40,R=cw-10,Tp=10,B=ch-26,x=v=>L+v/END*(R-L),y=v=>B-(v-20)/50*(B-Tp);
+ ctx.clearRect(0,0,cw,ch);ctx.font='13px "Schibsted Grotesk",sans-serif';ctx.fillStyle=C('--sub');ctx.strokeStyle=C('--line');ctx.lineWidth=1;
+ for(let v=20;v<=70;v+=10){ctx.beginPath();ctx.moveTo(L,y(v));ctx.lineTo(R,y(v));ctx.stroke();ctx.textAlign='right';ctx.fillText(v,L-6,y(v)+4)}
+ for(let s=0;s<=END;s+=100){ctx.textAlign=s===END?'right':s===0?'left':'center';ctx.fillText(s+' s',x(s),ch-6)}
+ ctx.setLineDash([6,4]);ctx.strokeStyle=C('--sub');ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(L,y(SP));ctx.lineTo(R,y(SP));ctx.stroke();
+ const dash={P:[],PI:[8,5],PID:[2,4]},cc={P:C('--p'),PI:C('--i'),PID:C('--d')};
+ [...runs,cur].forEach((r,k,a)=>{ctx.globalAlpha=k===a.length-1?1:0.28;ctx.setLineDash(dash[r.mode]);ctx.strokeStyle=cc[r.mode];ctx.lineWidth=2.5;ctx.lineJoin='round';ctx.beginPath();r.pts.forEach(([tt,v],j)=>j?ctx.lineTo(x(tt),y(v)):ctx.moveTo(x(tt),y(v)));if(r===cur)ctx.lineTo(x(t),y(T));ctx.stroke()});
+ ctx.globalAlpha=1;ctx.setLineDash([]);ctx.fillStyle=cc[mode];ctx.beginPath();ctx.arc(x(t),y(T),5,0,7);ctx.fill();
+}
+function draw(){
+ $('rod').setAttribute('fill',col(T));
+ fl.forEach((p,k)=>{const h=4+terms.u*0.45,cx=80+k*35;p.setAttribute('d',`M${cx-12} 168 Q${cx} ${168-h} ${cx+12} 168Z`);p.setAttribute('opacity',(0.15+terms.u/120).toFixed(2))});
+ $('pow').textContent='output '+terms.u.toFixed(0)+'%';
+ const yT=v=>190-(Math.max(20,Math.min(70,v))-20)/50*160;$('merc').setAttribute('y',yT(T));$('merc').setAttribute('height',200-yT(T));
+ $('spl').setAttribute('y1',yT(SP));$('spl').setAttribute('y2',yT(SP));$('spt').setAttribute('y',yT(SP)+5);$('spt').textContent=SP+' °C';
+ $('tr').textContent=T.toFixed(1)+' °C';
+ bar('bP',terms.p,1);bar('bI',terms.i,1);bar('bD',terms.d,1);bar('bU',terms.u,0);
+ const f=v=>{const r=Math.round(v)||0;return (r>0?'+':'')+r};$('vP').textContent=f(terms.p);$('vI').textContent=f(terms.i);$('vD').textContent=f(terms.d);$('vU').textContent=terms.u.toFixed(0)+'%';
+ $('cap').textContent=caption();chart();
+}
+function loop(){if(run)for(let k=0;k<4;k++)step();draw();requestAnimationFrame(loop)}
+document.querySelectorAll('[data-m]').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.m;document.querySelectorAll('[data-m]').forEach(x=>x.setAttribute('aria-pressed',x===b));start();run=true;$('pp').textContent='Pause'}));
+$('sp').addEventListener('input',()=>{SP=+$('sp').value;$('spv').textContent=SP+' °C';start()});
+$('dist').addEventListener('click',()=>{T-=8});
+$('pp').addEventListener('click',()=>{run=!run;$('pp').textContent=run?'Pause':'Play'});
+$('clr').addEventListener('click',()=>{runs=[];cur={mode,sp:SP,pts:[[t,T]]}});
+start();loop();
+}
+</script>
+</body>
+</html>
