@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atomic spacing and temperature</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#ffffff,#211e1b);--ink:light-dark(#1a1a1a,#ece9e4);--sub:light-dark(#5a5650,#a9a39b);--line:light-dark(#d6d1ca,#3a3530);--accent:#c8371e;--avg:light-dark(#0f6e56,#3fc79d);--atom:#d89a62;--atom-edge:#8e4a1e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+header,main,section{max-width:1100px;margin:0 auto;padding-inline:20px}
+header{padding-top:32px;padding-bottom:8px}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.05;margin:0 0 10px;font-weight:700}
+header p{margin:0;max-width:68ch;color:var(--sub);font-size:17px}
+main{padding-top:12px;padding-bottom:24px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.ctrl{display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px}
+.ctrl label{font-weight:600}
+.ctrl input{flex:1;min-width:180px;height:44px;accent-color:var(--accent)}
+#lvl{width:4.5em;font-weight:600;color:var(--accent)}
+button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+svg{display:block;width:100%;height:auto}
+svg text{font-family:"Schibsted Grotesk",system-ui,sans-serif;font-size:15px;fill:var(--sub)}
+.axis{stroke:var(--sub);stroke-width:1.2}
+.well{fill:none;stroke:var(--ink);stroke-width:2.6}
+.swing{stroke:var(--accent);stroke-width:4;stroke-linecap:round}
+.rest{stroke:var(--sub);stroke-width:1.2;stroke-dasharray:4 4}
+.avg{stroke:var(--avg);stroke-width:2.5;stroke-dasharray:6 4}
+.avgdot{fill:var(--avg)}
+.avgtxt{fill:var(--avg)!important;font-weight:600}
+.atom{fill:var(--atom);stroke:var(--atom-edge);stroke-width:1.2}
+section{padding-bottom:48px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+section div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+section h2{font-size:19px;margin:0 0 6px;line-height:1.2}
+section p{margin:0;color:var(--sub)}
+section b{color:var(--ink)}
+</style>
+</head>
+<body>
+<header>
+<h1>Atomic spacing and temperature</h1>
+<p>The curve shows the energy between two neighbouring atoms. Drag the temperature slider: the red line is how far an atom swings, and the green marker is its average spacing, which moves outward as the metal gets hotter.</p>
+</header>
+
+<main>
+<div class="card">
+<div class="ctrl">
+<label for="T">Temperature</label>
+<input type="range" id="T" min="0" max="100" step="1" value="30">
+<span id="lvl" aria-live="polite">warm</span>
+<button id="pp" type="button">Pause</button>
+</div>
+<svg id="sv" viewBox="0 0 760 470" role="img" aria-label="Lopsided energy curve between two atoms with the vibration range, the cold spacing and the average spacing, above a row of vibrating atoms.">
+<line class="axis" x1="70" y1="320" x2="720" y2="320"/>
+<line class="axis" x1="70" y1="40" x2="70" y2="320"/>
+<path id="well" class="well"/>
+<line id="rest" class="rest"/>
+<line id="avg" class="avg"/>
+<line id="swing" class="swing"/>
+<circle id="dot" class="avgdot" r="7"/>
+<text x="82" y="58">energy</text>
+<text x="716" y="344" text-anchor="end">distance between two atoms →</text>
+<text x="106" y="98">steep side:</text><text x="106" y="118">hard to squeeze</text>
+<text x="560" y="150">gentle side:</text><text x="560" y="170">easy to stretch</text>
+<text id="restlab" y="352" text-anchor="end">cold spacing</text>
+<text id="avglab" class="avgtxt" y="372">average spacing now</text>
+<g id="atoms"></g>
+</svg>
+</div>
+</main>
+
+<section>
+<div><h2>Hotter means stronger vibration</h2><p>Heating gives the atoms more energy, so each one vibrates further around its place. The red line gets longer as the temperature rises.</p></div>
+<div><h2>The bond is lopsided</h2><p>Squeezing two atoms together is <b>very hard</b> (steep side), while pulling them apart is <b>easier</b> (gentle side). So the bigger swing reaches further outward than inward.</p></div>
+<div><h2>So the metal expands</h2><p>The average spacing between atoms grows. Over the enormous number of atoms in a metal, this adds up to the measurable change in length: <b>ΔL = α · L · ΔT</b>.</p></div>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
+const a=1.6,r0=1.0,X=r=>70+(r-0.55)/(3.0-0.55)*640,Y=v=>320-v/1.05*250;
+let d='';
+for(let i=0;i<=300;i++){const r=0.58+i/300*2.40,v=Math.min(1.05,Math.pow(1-Math.exp(-a*(r-r0)),2));d+=(i?'L':'M')+X(r).toFixed(1)+' '+Y(v).toFixed(1)}
+$('well').setAttribute('d',d);
+const set=(el,o)=>{for(const k in o)el.setAttribute(k,o[k])};
+set($('rest'),{x1:X(r0),x2:X(r0),y1:Y(0),y2:340});
+$('restlab').setAttribute('x',X(r0)-6);
+const atoms=[];
+for(let i=0;i<6;i++){const c=document.createElementNS(NS,'circle');set(c,{class:'atom',r:18,cy:430});$('atoms').appendChild(c);atoms.push(c)}
+let amp=0,sp=0,ph=0,run=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+$('pp').textContent=run?'Pause':'Play';
+function upd(){
+ const t=+$('T').value,E=0.02+t/100*0.6,s=Math.sqrt(E);
+ const x1=-Math.log(1+s)/a,x2=-Math.log(1-s)/a,m=(x1+x2)/2;
+ $('lvl').textContent=t<15?'cold':t<60?'warm':'hot';
+ set($('swing'),{x1:X(r0+x1),x2:X(r0+x2),y1:Y(E),y2:Y(E)});
+ set($('avg'),{x1:X(r0+m),x2:X(r0+m),y1:Y(E)+8,y2:358});
+ set($('dot'),{cx:X(r0+m),cy:Y(E)});
+ $('avglab').setAttribute('x',Math.max(X(r0)+6,X(r0+m)-60));
+ amp=(x2-x1)*16;sp=100+m*100;
+ if(!run)drawAtoms();
+}
+function drawAtoms(){atoms.forEach((c,i)=>c.setAttribute('cx',(380-2.5*sp+i*sp+amp*Math.sin(ph*(1+i*0.17)+i*1.9)).toFixed(1)))}
+function loop(){if(run){ph+=0.25;drawAtoms()}requestAnimationFrame(loop)}
+$('T').addEventListener('input',upd);
+$('pp').addEventListener('click',()=>{run=!run;$('pp').textContent=run?'Pause':'Play'});
+upd();drawAtoms();loop();
+}
+</script>
+</body>
+</html>
